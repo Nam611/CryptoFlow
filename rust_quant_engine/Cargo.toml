@@ -1,0 +1,34 @@
+[package]
+name = "rust_quant_engine"
+version = "0.1.0"
+edition = "2021"
+# 🚨 KỶ LUẬT ĐỒNG BỘ: Ép chuẩn Rust 1.85 như L1
+rust-version = "1.85" 
+
+[profile.release]
+# Ép xung tối đa cho môi trường thực chiến
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
+
+[dependencies]
+# 🚀 Động cơ Async cốt lõi (Kỷ luật: Giữ nguyên chuẩn L1, KHÔNG dùng "full")
+tokio = { version = "1.35", features = ["rt-multi-thread", "macros", "net", "time", "signal"] }
+
+# 📡 Ống nghe WebSocket siêu tốc (ĐỒNG BỘ: rustls-tls-native-roots chống lỗi SSL Docker)
+tokio-tungstenite = { version = "0.21", features = ["rustls-tls-native-roots"] }
+futures-util = "0.3.32"
+
+# 🧠 Não bộ xử lý JSON (Zero-Allocation)
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+
+# 🗄️ Lõi Database để ghi Ma trận Tín hiệu Cá voi vào TimescaleDB
+sqlx = { version = "0.7", features = ["runtime-tokio-rustls", "postgres", "chrono"] }
+chrono = "0.4"
+dotenvy = "0.15"
+
+# 🛡️ BỘ NÃO QUẢN TRỊ RAM SIÊU TỐC (MANDATORY: Sống còn để xử lý Sổ lệnh khổng lồ)
+mimalloc = { version = "0.1", default-features = false }

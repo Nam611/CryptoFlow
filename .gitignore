@@ -1,0 +1,12 @@
+**/.env
+**/.env.*
+data_training/*.csv
+data_training/*.dat
+data_training/*.parquet
+**/target/
+**/*.rs.bk
+**/__pycache__/
+**/.venv/
+**/*.pyc
+infrastructure/pgdata/
+infrastructure/data/

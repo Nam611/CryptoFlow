@@ -1,0 +1,31 @@
+[package]
+name = "rust_l2_collector"
+version = "0.1.0"
+edition = "2021"
+# 🚨 KỶ LUẬT ĐỒNG BỘ: Ép chuẩn Rust 1.85 như L1
+rust-version = "1.85" 
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
+
+[dependencies]
+# 🚀 Động cơ Async cốt lõi (Tối ưu biên dịch, không dùng "full" rác)
+tokio = { version = "1.35", features = ["rt-multi-thread", "macros", "net", "time", "signal"] }
+
+# 📡 Ống nghe WebSocket siêu tốc (Dùng rustls để KHÔNG LỖI OPENSSL TRONG DOCKER)
+tokio-tungstenite = { version = "0.21", features = ["rustls-tls-native-roots"] }
+futures-util = "0.3.32"
+
+# 🧠 Não bộ xử lý JSON (Zero-Allocation)
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+
+# 🎯 Súng bắn tỉa Kafka
+rdkafka = { version = "0.36", features = ["cmake-build"] }
+
+# 🛡️ BỘ NÃO QUẢN TRỊ RAM SIÊU TỐC (Cứu tinh chống tràn RAM cho Orderbook)
+mimalloc = { version = "0.1", default-features = false }

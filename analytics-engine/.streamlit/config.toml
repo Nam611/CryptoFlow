@@ -1,0 +1,10 @@
+[theme]
+base="dark"
+primaryColor="#00e5ff"
+backgroundColor="#0f172a"
+secondaryBackgroundColor="#1e293b"
+textColor="#f8fafc"
+
+# Tắt tính năng gửi dữ liệu Telemetry của Streamlit
+[browser]
+gatherUsageStats = false

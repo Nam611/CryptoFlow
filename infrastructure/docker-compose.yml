@@ -1,0 +1,252 @@
+version: '3.8'
+
+# ==========================================
+# ⚙️ KHỐI TÁI SỬ DỤNG (DRY - THE STEVE JOBS WAY)
+# ==========================================
+x-logging-guard: &logging-guard
+  driver: "json-file"
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+x-analytics-base: &analytics-base
+  build: ../analytics-engine
+  # 🚨 FIX: Ép đọc file .env tại thư mục gốc infrastructure
+  env_file: .env
+  restart: unless-stopped
+  networks:
+    - cryptoflow_net
+  environment:
+    - PYTHONUNBUFFERED=1
+    - TZ=UTC       # ⏱️ ĐÓNG ĐINH MÚI GIỜ CHUẨN QUỐC TẾ
+    - PGTZ=UTC     # 🛡️ ÉP POSTGRES DRIVER CHẠY UTC TUYỆT ĐỐI
+    - DATABASE_URL=postgresql://admin:supersecretpassword@timescaledb:5432/cryptoflow
+    # Tự động map C2_SECRET_KEY từ .env vào tất cả các Container
+    - C2_SECRET_KEY=${C2_SECRET_KEY:-cryptoflow-titanium-2026-super-secret}
+  depends_on:
+    timescaledb:
+      condition: service_healthy
+    redpanda:
+      condition: service_healthy
+  logging: *logging-guard
+
+networks:
+  cryptoflow_net:
+    driver: bridge
+
+services:
+  # ----------------------------------------
+  # 🗄️ TẦNG 0: HẠ TẦNG CỐT LÕI (DATABASE & BROKER)
+  # ----------------------------------------
+  timescaledb:
+    image: timescale/timescaledb:latest-pg15
+    container_name: cryptoflow_db
+    # 🚨 FIX
+    env_file: .env
+    environment:
+      - TZ=UTC
+      - PGTZ=UTC
+      - POSTGRES_USER=admin
+      - POSTGRES_PASSWORD=supersecretpassword
+      - POSTGRES_DB=cryptoflow
+    networks:
+      - cryptoflow_net
+    ports:
+      - "5432:5432"
+    volumes:
+      - timescaledb_data:/var/lib/postgresql/data
+      - ./init.sql:/docker-entrypoint-initdb.d/init.sql 
+    # 🚨 VŨ KHÍ 1: Tăng Shared Memory cho Docker (Mặc định chỉ 64MB, cực kỳ dễ Crash DB)
+    shm_size: "2g"
+    # 🚨 VŨ KHÍ 2: Ép xung Postgres Kernel (Bỏ qua an toàn ổ đĩa, đánh đổi lấy tốc độ cực hạn)
+    command: >
+      postgres 
+      -c shared_buffers=2GB 
+      -c synchronous_commit=off 
+      -c max_connections=200 
+      -c effective_io_concurrency=200
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U admin -d cryptoflow"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+    logging: *logging-guard
+
+  redpanda:
+    image: redpandadata/redpanda:latest
+    container_name: cryptoflow_queue
+    environment:
+      - TZ=UTC
+    networks:
+      - cryptoflow_net
+    command:
+      - redpanda
+      - start
+      - --smp 1
+      - --memory 1G
+      - --reserve-memory 0M
+      - --overprovisioned
+      - --node-id 0
+      - --kafka-addr PLAINTEXT://0.0.0.0:29092,OUTSIDE://0.0.0.0:9092
+      - --advertise-kafka-addr PLAINTEXT://redpanda:29092,OUTSIDE://localhost:9092
+    ports:
+      - "9092:9092"
+      - "29092:29092"
+    volumes:
+      - redpanda_data:/var/lib/redpanda/data
+    healthcheck:
+      test: ["CMD", "rpk", "cluster", "health"]
+      interval: 15s
+      timeout: 10s
+    restart: unless-stopped
+    logging: *logging-guard
+
+  # ----------------------------------------
+  # 🦀 TẦNG 1: ĐỘNG CƠ HÚT (RUST V18.0)
+  # ----------------------------------------
+  ingestion:
+    build: 
+      context: ../ingestion-engine
+    container_name: cryptoflow_rust_ingestion
+    # 🚨 FIX
+    env_file: .env
+    networks:
+      - cryptoflow_net
+    environment:
+      - RUST_LOG=info 
+      - TZ=UTC
+    depends_on:
+      redpanda:
+        condition: service_healthy
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+    restart: unless-stopped
+    logging: *logging-guard
+
+  l2_collector:
+    build: 
+      context: ../rust_l2_collector
+      dockerfile: Dockerfile
+    container_name: cryptoflow_rust_l2_collector
+    # 🚨 FIX
+    env_file: .env
+    networks:
+      - cryptoflow_net
+    environment:
+      - RUST_LOG=info 
+      - TZ=UTC
+    depends_on:
+      redpanda:
+        condition: service_healthy
+    deploy:
+      resources:
+        limits:
+          memory: 512M  
+    restart: unless-stopped
+    logging: *logging-guard
+
+  # ----------------------------------------
+  # 🐍 TẦNG 2 & 3: PHÂN TÍCH, KIỂM SOÁT & GIAO DIỆN (PYTHON V18.5)
+  # ----------------------------------------
+  consumer:
+    <<: *analytics-base
+    container_name: cryptoflow_py_consumer
+    command: python consumer.py
+    deploy:
+      resources:
+        limits:
+          memory: 1G 
+
+  api:
+    <<: *analytics-base
+    container_name: cryptoflow_py_api
+    command: uvicorn api_server:app --host 0.0.0.0 --port 8000
+    ports:
+      - "8000:8000"
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+
+  ai_worker:
+    <<: *analytics-base
+    container_name: cryptoflow_py_ai_worker
+    command: python ai_worker.py
+    # Gắn Volume chỉ đọc (ro) để bảo vệ model ONNX
+    volumes:
+      - ../analytics-engine/axiom_engine:/app/axiom_engine:ro
+    deploy:
+      resources:
+        limits:
+          memory: 2G 
+    depends_on:
+      api:
+        condition: service_started # Đảm bảo The Aegis API chạy trước
+
+  judge_bot:
+    <<: *analytics-base
+    container_name: cryptoflow_py_judge
+    command: python judge_bot.py
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+    depends_on:
+      api:
+        condition: service_started
+
+  dashboard:
+    <<: *analytics-base
+    container_name: cryptoflow_py_dashboard
+    command: streamlit run dashboard.py --server.port 8501 --server.address 0.0.0.0
+    ports:
+      - "8501:8501"
+    environment:
+      - API_URL=http://api:8000 # Ép Dashboard gọi API nội bộ qua Docker DNS
+    deploy:
+      resources:
+        limits:
+          memory: 1G
+    depends_on:
+      api:
+        condition: service_started
+  # ==========================================
+  # TẦNG 1.5: THE QUANT ENGINE (SHADOW RADAR)
+  # ==========================================
+  rust_quant_engine:
+    build:
+      context: ../rust_quant_engine
+      dockerfile: Dockerfile
+    container_name: cryptoflow_quant_engine
+    restart: always
+    # 🚨 ĐÃ CẤP THẺ BÀI VÀO MẠNG VIP
+    networks:
+      - cryptoflow_net
+    env_file:
+      - .env  # ⚡ ĐỔI LẠI: Ép đọc file .env ở thư mục gốc, KHÔNG đọc file riêng lẻ nữa
+    depends_on:
+      timescaledb:
+        condition: service_healthy # ⚡ CÚ PHÁP CHUẨN: Đảm bảo DB sống 100% thì Rust mới được chạy
+      
+  macro_sentinel:
+    <<: *analytics-base
+    container_name: cryptoflow_py_sentinel
+    command: python macro_sentinel.py
+    environment:
+      - API_URL=http://api:8000 # ⚡ CẤP QUYỀN TRUY CẬP ĐẾN LÕI C2
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+    depends_on:
+      timescaledb:
+        condition: service_healthy
+      api:
+        condition: service_started # ⚡ Đợi C2 sống để kết nối nòng súng Hard-Kill
+
+volumes:
+  timescaledb_data: {}
+  redpanda_data: {}
