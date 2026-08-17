@@ -160,6 +160,28 @@ Once deployed, the following endpoints will be available locally:
 
 ---
 
+Lỗi này xảy ra do trình hiển thị toán học **KaTeX** của GitHub có danh sách chặn (security whitelist) đối với một số lệnh macro nâng cao. Cụ thể:
+
+1. **`\operatorname`**: GitHub chặn lệnh này vì lý do an toàn cú pháp parser.
+2. **`\vert{}`**: Cú pháp đóng/mở ngoặc đứng dư thừa dễ làm parser hiểu sai thành khối ký tự không hợp lệ.
+
+---
+
+### Cách khắc phục
+
+Thay thế `\operatorname{sgn}` bằng `\mathrm{sgn}` và đổi `\vert{}Q\vert{}` thành `|Q|`.
+
+Đoạn mã đã sửa cho **Mục 4 (Almgren-Chriss Market Impact Model)**:
+
+### 4. Almgren-Chriss Market Impact Model
+
+Estimates expected price displacement $\Delta P$ for institutional execution:
+
+
+$$\Delta P = \gamma \cdot \mathrm{sgn}(Q) \cdot \left(\frac{\vert{}Q\vert{}}{ADV}\right)^\alpha \sigma + \eta \frac{Q}{\tau}$$
+
+---
+
 ## Mathematical Formulation & Quantitative Indicators
 
 ### 1. Order Book Imbalance (OBI)
@@ -188,7 +210,7 @@ $$x(t) = \left( x_0 - \frac{A}{\sigma(-f(x_0, t))} \right) \odot e^{-\int_0^t w(
 Estimates expected price displacement $\Delta P$ for institutional execution:
 
 
-$$\Delta P = \gamma \cdot \operatorname{sgn}(Q) \cdot \left(\frac{\vert{}Q\vert{}}{ADV}\right)^\alpha \sigma + \eta \frac{Q}{\tau}$$
+$$\Delta P = \gamma \cdot \mathrm{sgn}(Q) \cdot \left(\frac{\vert{}Q\vert{}}{ADV}\right)^\alpha \sigma + \eta \frac{Q}{\tau}$$
 
 ---
 
@@ -233,6 +255,3 @@ CryptoFlow/
 
 Distributed under the MIT License. See `LICENSE` for more information.
 
-```
-
-```
